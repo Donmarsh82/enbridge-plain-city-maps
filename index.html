@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#1a365d">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <title>Enbridge Gas Utah - Plain City SR-134 Interactive Maps</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -55,7 +60,14 @@
   </div>
 
   <script>
-    // Approximate bounds for the overall corridor (Plain City SR-134 / 4700 W area)
+    // Fix Leaflet default marker icons (prevents "invalid marker" errors)
+    delete L.Icon.Default.prototype._getIconUrl;
+    L.Icon.Default.mergeOptions({
+      iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
+      iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+      shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+    });
+
     const AREA_BOUNDS = [[41.265, -112.115], [41.335, -112.055]];
     const CENTER = [41.298, -112.086];
 
@@ -66,7 +78,6 @@
     let currentMapId = 1;
     let viewer = null;
 
-    // Create map selection buttons
     const mapButtons = document.getElementById('map-buttons');
     for (let i = 1; i <= 13; i++) {
       const btn = document.createElement('button');
@@ -79,7 +90,8 @@
     function selectMap(id) {
       currentMapId = id;
       document.querySelectorAll('.map-select button').forEach(b => b.classList.remove('active'));
-      document.querySelector(`.map-select button[data-map="${id}"]`).classList.add('active');
+      const active = document.querySelector(`.map-select button[data-map="${id}"]`);
+      if (active) active.classList.add('active');
       if (currentMode === 'detail') loadDetailMap(id);
       document.getElementById('status').textContent = `Viewing Map ${id} · Zoom with mouse wheel / pinch. Drag to pan.`;
     }
@@ -132,10 +144,9 @@
 
     function loadDetailMap(id) {
       const url = `map${id}-1.png`;
-      viewer.open({
-        type: 'image',
-        url: url
-      });
+      if (viewer) {
+        viewer.open({ type: 'image', url: url });
+      }
     }
 
     document.getElementById('btn-area').onclick = showAreaMode;
@@ -162,8 +173,6 @@
               .bindPopup(`You are here<br>${coordsText}`).openPopup();
             accuracyCircle = L.circle([lat, lng], { radius: acc, color: '#3182ce', fillOpacity: 0.15 }).addTo(leafletMap);
             leafletMap.setView([lat, lng], 16);
-          } else {
-            // In detail mode, just show coords
           }
         },
         (err) => {
@@ -173,8 +182,13 @@
       );
     };
 
-    // Start in area mode
     showAreaMode();
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
