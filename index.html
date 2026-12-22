@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Enbridge Gas Utah - Plain City SR-134 Interactive Maps</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.0/openseadragon.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f5f5f5; }
+    header { background: #1a365d; color: white; padding: 12px 16px; text-align: center; }
+    header h1 { margin: 0; font-size: 1.3rem; }
+    header p { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.9; }
+    .controls { background: white; padding: 10px 16px; border-bottom: 1px solid #ddd; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, select { padding: 8px 14px; border: 1px solid #ccc; border-radius: 6px; background: white; font-size: 0.95rem; cursor: pointer; }
+    button.primary { background: #2b6cb0; color: white; border-color: #2b6cb0; }
+    button:active { transform: scale(0.98); }
+    #status { flex: 1; font-size: 0.9rem; color: #333; min-width: 200px; }
+    .viewer-container { height: calc(100vh - 140px); position: relative; }
+    #map { width: 100%; height: 100%; display: none; }
+    #osd-viewer { width: 100%; height: 100%; background: #222; }
+    .legend-note { position: absolute; bottom: 10px; left: 10px; background: rgba(255,255,255,0.95); padding: 8px 12px; border-radius: 6px; font-size: 0.75rem; max-width: 280px; z-index: 1000; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
+    .map-select { display: flex; gap: 4px; flex-wrap: wrap; }
+    .map-select button { min-width: 42px; }
+    .map-select button.active { background: #2b6cb0; color: white; border-color: #2b6cb0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Enbridge Gas Utah Mapping</h1>
+    <p>SR-134 / 4700 W · Plain City, Weber County · Interactive Zoom + GPS</p>
+  </header>
+
+  <div class="controls">
+    <button id="btn-area" class="primary">Area Map + GPS</button>
+    <button id="btn-detail">Detailed Map Viewer</button>
+    <div class="map-select" id="map-buttons" style="display:none;"></div>
+    <button id="btn-gps">📍 Get My Location</button>
+    <div id="status">Select a view mode to begin.</div>
+  </div>
+
+  <div class="viewer-container">
+    <div id="map"></div>
+    <div id="osd-viewer"></div>
+    <div class="legend-note" id="legend">
+      <strong>Legend (approx.)</strong><br>
+      Green = Proposed Distribution Main<br>
+      Red = Distribution Pipe<br>
+      Orange = Service Pipe<br>
+      Blue shapes = Structures / parcels<br>
+      All locations approximate. Call 811 before digging.
+    </div>
+  </div>
+
+  <script>
+    // Approximate bounds for the overall corridor (Plain City SR-134 / 4700 W area)
+    const AREA_BOUNDS = [[41.265, -112.115], [41.335, -112.055]];
+    const CENTER = [41.298, -112.086];
+
+    let leafletMap = null;
+    let userMarker = null;
+    let accuracyCircle = null;
+    let currentMode = 'area';
+    let currentMapId = 1;
+    let viewer = null;
+
+    // Create map selection buttons
+    const mapButtons = document.getElementById('map-buttons');
+    for (let i = 1; i <= 13; i++) {
+      const btn = document.createElement('button');
+      btn.textContent = i;
+      btn.dataset.map = i;
+      btn.onclick = () => selectMap(i);
+      mapButtons.appendChild(btn);
+    }
+
+    function selectMap(id) {
+      currentMapId = id;
+      document.querySelectorAll('.map-select button').forEach(b => b.classList.remove('active'));
+      document.querySelector(`.map-select button[data-map="${id}"]`).classList.add('active');
+      if (currentMode === 'detail') loadDetailMap(id);
+      document.getElementById('status').textContent = `Viewing Map ${id} · Zoom with mouse wheel / pinch. Drag to pan.`;
+    }
+
+    function showAreaMode() {
+      currentMode = 'area';
+      document.getElementById('map').style.display = 'block';
+      document.getElementById('osd-viewer').style.display = 'none';
+      document.getElementById('map-buttons').style.display = 'none';
+      document.getElementById('btn-area').classList.add('primary');
+      document.getElementById('btn-detail').classList.remove('primary');
+      if (!leafletMap) initLeaflet();
+      document.getElementById('status').textContent = 'Area map loaded. Tap "Get My Location" to show your GPS position.';
+    }
+
+    function showDetailMode() {
+      currentMode = 'detail';
+      document.getElementById('map').style.display = 'none';
+      document.getElementById('osd-viewer').style.display = 'block';
+      document.getElementById('map-buttons').style.display = 'flex';
+      document.getElementById('btn-detail').classList.add('primary');
+      document.getElementById('btn-area').classList.remove('primary');
+      if (!viewer) initOSD();
+      selectMap(currentMapId);
+    }
+
+    function initLeaflet() {
+      leafletMap = L.map('map', { zoomControl: true }).setView(CENTER, 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      }).addTo(leafletMap);
+      L.rectangle(AREA_BOUNDS, { color: '#e53e3e', weight: 2, fill: false }).addTo(leafletMap);
+      leafletMap.fitBounds(AREA_BOUNDS);
+    }
+
+    function initOSD() {
+      viewer = OpenSeadragon({
+        id: "osd-viewer",
+        prefixUrl: "https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.0/images/",
+        showNavigator: true,
+        navigatorPosition: "BOTTOM_RIGHT",
+        defaultZoomLevel: 1,
+        minZoomLevel: 0.5,
+        maxZoomLevel: 20,
+        gestureSettingsMouse: { scrollToZoom: true, clickToZoom: false, dblClickToZoom: true },
+        gestureSettingsTouch: { pinchToZoom: true, flickEnabled: true }
+      });
+    }
+
+    function loadDetailMap(id) {
+      const url = `map${id}-1.png`;
+      viewer.open({
+        type: 'image',
+        url: url
+      });
+    }
+
+    document.getElementById('btn-area').onclick = showAreaMode;
+    document.getElementById('btn-detail').onclick = showDetailMode;
+
+    document.getElementById('btn-gps').onclick = () => {
+      if (!navigator.geolocation) {
+        document.getElementById('status').textContent = 'Geolocation is not supported by this browser.';
+        return;
+      }
+      document.getElementById('status').textContent = 'Getting your location...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const acc = Math.round(pos.coords.accuracy);
+          const coordsText = `${lat.toFixed(6)}, ${lng.toFixed(6)} (±${acc}m)`;
+          document.getElementById('status').innerHTML = `📍 ${coordsText} &nbsp; <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Open in Google Maps</a>`;
+
+          if (currentMode === 'area' && leafletMap) {
+            if (userMarker) leafletMap.removeLayer(userMarker);
+            if (accuracyCircle) leafletMap.removeLayer(accuracyCircle);
+            userMarker = L.marker([lat, lng]).addTo(leafletMap)
+              .bindPopup(`You are here<br>${coordsText}`).openPopup();
+            accuracyCircle = L.circle([lat, lng], { radius: acc, color: '#3182ce', fillOpacity: 0.15 }).addTo(leafletMap);
+            leafletMap.setView([lat, lng], 16);
+          } else {
+            // In detail mode, just show coords
+          }
+        },
+        (err) => {
+          document.getElementById('status').textContent = 'Location error: ' + err.message + '. Please allow location access.';
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    };
+
+    // Start in area mode
+    showAreaMode();
+  </script>
+</body>
+</html>
