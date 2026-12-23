@@ -30,6 +30,8 @@
     .map-select { display: flex; gap: 4px; flex-wrap: wrap; }
     .map-select button { min-width: 42px; }
     .map-select button.active { background: #2b6cb0; color: white; border-color: #2b6cb0; }
+    .opacity-control { display: none; align-items: center; gap: 8px; font-size: 0.9rem; }
+    .opacity-control input[type="range"] { width: 120px; }
   </style>
 </head>
 <body>
@@ -43,6 +45,11 @@
     <button id="btn-hybrid">Hybrid Overlay</button>
     <button id="btn-detail">Detailed Map Viewer</button>
     <div class="map-select" id="map-buttons" style="display:none;"></div>
+    <div class="opacity-control" id="opacity-control">
+      <label for="opacity-slider">Opacity:</label>
+      <input type="range" id="opacity-slider" min="0.1" max="1" step="0.05" value="0.75">
+      <span id="opacity-value">75%</span>
+    </div>
     <button id="btn-gps">📍 Get My Location</button>
     <div id="status">Select a view mode to begin.</div>
   </div>
@@ -89,6 +96,7 @@
     let viewer = null;
     let overlays = {};
     let overlaysVisible = false;
+    let currentOpacity = 0.75;
 
     const mapButtons = document.getElementById('map-buttons');
     for (let i = 1; i <= 13; i++) {
@@ -97,6 +105,20 @@
       btn.dataset.map = i;
       btn.onclick = () => selectMap(i);
       mapButtons.appendChild(btn);
+    }
+
+    const opacitySlider = document.getElementById('opacity-slider');
+    const opacityValue = document.getElementById('opacity-value');
+    opacitySlider.oninput = () => {
+      currentOpacity = parseFloat(opacitySlider.value);
+      opacityValue.textContent = Math.round(currentOpacity * 100) + '%';
+      updateOverlayOpacity();
+    };
+
+    function updateOverlayOpacity() {
+      for (let i = 1; i <= 13; i++) {
+        if (overlays[i]) overlays[i].setOpacity(currentOpacity);
+      }
     }
 
     function selectMap(id) {
@@ -113,6 +135,7 @@
       document.getElementById('map').style.display = 'block';
       document.getElementById('osd-viewer').style.display = 'none';
       document.getElementById('map-buttons').style.display = 'none';
+      document.getElementById('opacity-control').style.display = 'none';
       document.getElementById('btn-area').classList.add('primary');
       document.getElementById('btn-hybrid').classList.remove('primary');
       document.getElementById('btn-detail').classList.remove('primary');
@@ -126,12 +149,13 @@
       document.getElementById('map').style.display = 'block';
       document.getElementById('osd-viewer').style.display = 'none';
       document.getElementById('map-buttons').style.display = 'none';
+      document.getElementById('opacity-control').style.display = 'flex';
       document.getElementById('btn-hybrid').classList.add('primary');
       document.getElementById('btn-area').classList.remove('primary');
       document.getElementById('btn-detail').classList.remove('primary');
       if (!leafletMap) initLeaflet();
       showOverlays();
-      document.getElementById('status').textContent = 'Hybrid: detailed sheets overlaid on overview map. GPS still works.';
+      document.getElementById('status').textContent = 'Hybrid: detailed sheets overlaid. Adjust opacity with the slider.';
     }
 
     function showDetailMode() {
@@ -139,6 +163,7 @@
       document.getElementById('map').style.display = 'none';
       document.getElementById('osd-viewer').style.display = 'block';
       document.getElementById('map-buttons').style.display = 'flex';
+      document.getElementById('opacity-control').style.display = 'none';
       document.getElementById('btn-detail').classList.add('primary');
       document.getElementById('btn-area').classList.remove('primary');
       document.getElementById('btn-hybrid').classList.remove('primary');
@@ -157,7 +182,7 @@
 
       for (let i = 1; i <= 13; i++) {
         const bounds = MAP_BOUNDS[i];
-        overlays[i] = L.imageOverlay(`map${i}-1.png`, bounds, { opacity: 0.75, interactive: false });
+        overlays[i] = L.imageOverlay(`map${i}-1.png`, bounds, { opacity: currentOpacity, interactive: false });
       }
     }
 
@@ -169,6 +194,7 @@
         }
       }
       overlaysVisible = true;
+      updateOverlayOpacity();
     }
 
     function hideOverlays() {
