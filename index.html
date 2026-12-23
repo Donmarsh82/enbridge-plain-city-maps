@@ -40,6 +40,7 @@
 
   <div class="controls">
     <button id="btn-area" class="primary">Area Map + GPS</button>
+    <button id="btn-hybrid">Hybrid Overlay</button>
     <button id="btn-detail">Detailed Map Viewer</button>
     <div class="map-select" id="map-buttons" style="display:none;"></div>
     <button id="btn-gps">📍 Get My Location</button>
@@ -60,7 +61,6 @@
   </div>
 
   <script>
-    // Fix Leaflet default marker icons (prevents "invalid marker" errors)
     delete L.Icon.Default.prototype._getIconUrl;
     L.Icon.Default.mergeOptions({
       iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -71,12 +71,24 @@
     const AREA_BOUNDS = [[41.265, -112.115], [41.335, -112.055]];
     const CENTER = [41.298, -112.086];
 
+    const MAP_BOUNDS = {};
+    const latMin = 41.265, latMax = 41.335;
+    const lngMin = -112.115, lngMax = -112.055;
+    const latStep = (latMax - latMin) / 13;
+    for (let i = 1; i <= 13; i++) {
+      const lat1 = latMin + (i - 1) * latStep;
+      const lat2 = latMin + i * latStep;
+      MAP_BOUNDS[i] = [[lat1, lngMin], [lat2, lngMax]];
+    }
+
     let leafletMap = null;
     let userMarker = null;
     let accuracyCircle = null;
     let currentMode = 'area';
     let currentMapId = 1;
     let viewer = null;
+    let overlays = {};
+    let overlaysVisible = false;
 
     const mapButtons = document.getElementById('map-buttons');
     for (let i = 1; i <= 13; i++) {
@@ -93,7 +105,7 @@
       const active = document.querySelector(`.map-select button[data-map="${id}"]`);
       if (active) active.classList.add('active');
       if (currentMode === 'detail') loadDetailMap(id);
-      document.getElementById('status').textContent = `Viewing Map ${id} · Zoom with mouse wheel / pinch. Drag to pan.`;
+      document.getElementById('status').textContent = `Viewing Map ${id}`;
     }
 
     function showAreaMode() {
@@ -102,9 +114,24 @@
       document.getElementById('osd-viewer').style.display = 'none';
       document.getElementById('map-buttons').style.display = 'none';
       document.getElementById('btn-area').classList.add('primary');
+      document.getElementById('btn-hybrid').classList.remove('primary');
       document.getElementById('btn-detail').classList.remove('primary');
       if (!leafletMap) initLeaflet();
-      document.getElementById('status').textContent = 'Area map loaded. Tap "Get My Location" to show your GPS position.';
+      hideOverlays();
+      document.getElementById('status').textContent = 'Area map. Tap Get My Location for GPS.';
+    }
+
+    function showHybridMode() {
+      currentMode = 'hybrid';
+      document.getElementById('map').style.display = 'block';
+      document.getElementById('osd-viewer').style.display = 'none';
+      document.getElementById('map-buttons').style.display = 'none';
+      document.getElementById('btn-hybrid').classList.add('primary');
+      document.getElementById('btn-area').classList.remove('primary');
+      document.getElementById('btn-detail').classList.remove('primary');
+      if (!leafletMap) initLeaflet();
+      showOverlays();
+      document.getElementById('status').textContent = 'Hybrid: detailed sheets overlaid on overview map. GPS still works.';
     }
 
     function showDetailMode() {
@@ -114,6 +141,7 @@
       document.getElementById('map-buttons').style.display = 'flex';
       document.getElementById('btn-detail').classList.add('primary');
       document.getElementById('btn-area').classList.remove('primary');
+      document.getElementById('btn-hybrid').classList.remove('primary');
       if (!viewer) initOSD();
       selectMap(currentMapId);
     }
@@ -126,6 +154,31 @@
       }).addTo(leafletMap);
       L.rectangle(AREA_BOUNDS, { color: '#e53e3e', weight: 2, fill: false }).addTo(leafletMap);
       leafletMap.fitBounds(AREA_BOUNDS);
+
+      for (let i = 1; i <= 13; i++) {
+        const bounds = MAP_BOUNDS[i];
+        overlays[i] = L.imageOverlay(`map${i}-1.png`, bounds, { opacity: 0.75, interactive: false });
+      }
+    }
+
+    function showOverlays() {
+      if (!leafletMap) return;
+      for (let i = 1; i <= 13; i++) {
+        if (overlays[i] && !leafletMap.hasLayer(overlays[i])) {
+          overlays[i].addTo(leafletMap);
+        }
+      }
+      overlaysVisible = true;
+    }
+
+    function hideOverlays() {
+      if (!leafletMap) return;
+      for (let i = 1; i <= 13; i++) {
+        if (overlays[i] && leafletMap.hasLayer(overlays[i])) {
+          leafletMap.removeLayer(overlays[i]);
+        }
+      }
+      overlaysVisible = false;
     }
 
     function initOSD() {
@@ -144,12 +197,11 @@
 
     function loadDetailMap(id) {
       const url = `map${id}-1.png`;
-      if (viewer) {
-        viewer.open({ type: 'image', url: url });
-      }
+      if (viewer) viewer.open({ type: 'image', url: url });
     }
 
     document.getElementById('btn-area').onclick = showAreaMode;
+    document.getElementById('btn-hybrid').onclick = showHybridMode;
     document.getElementById('btn-detail').onclick = showDetailMode;
 
     document.getElementById('btn-gps').onclick = () => {
@@ -166,7 +218,7 @@
           const coordsText = `${lat.toFixed(6)}, ${lng.toFixed(6)} (±${acc}m)`;
           document.getElementById('status').innerHTML = `📍 ${coordsText} &nbsp; <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Open in Google Maps</a>`;
 
-          if (currentMode === 'area' && leafletMap) {
+          if ((currentMode === 'area' || currentMode === 'hybrid') && leafletMap) {
             if (userMarker) leafletMap.removeLayer(userMarker);
             if (accuracyCircle) leafletMap.removeLayer(accuracyCircle);
             userMarker = L.marker([lat, lng]).addTo(leafletMap)
